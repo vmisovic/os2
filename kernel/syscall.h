@@ -20,3 +20,11 @@
 #define SYS_link   19
 #define SYS_mkdir  20
 #define SYS_close  21
+// RAID system calls numbers
+#define SYS_init_raid          30
+#define SYS_read_raid          31
+#define SYS_write_raid         32
+#define SYS_disk_fail_raid     33
+#define SYS_disk_repaired_raid 34
+#define SYS_info_raid          35
+#define SYS_destroy_raid       36
