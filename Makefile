@@ -1,35 +1,14 @@
-K=kernel
-U=user
+K = kernel
+U = user
+B = build
+# where to store disks
+D = $B
+fs = $B/fs.img
 
-OBJS = \
-  $K/entry.o \
-  $K/start.o \
-  $K/console.o \
-  $K/printf.o \
-  $K/uart.o \
-  $K/kalloc.o \
-  $K/spinlock.o \
-  $K/string.o \
-  $K/main.o \
-  $K/vm.o \
-  $K/proc.o \
-  $K/swtch.o \
-  $K/trampoline.o \
-  $K/trap.o \
-  $K/syscall.o \
-  $K/sysproc.o \
-  $K/bio.o \
-  $K/fs.o \
-  $K/log.o \
-  $K/sleeplock.o \
-  $K/file.o \
-  $K/pipe.o \
-  $K/exec.o \
-  $K/sysfile.o \
-  $K/kernelvec.o \
-  $K/plic.o \
-  $K/virtio_disk.o \
-  $K/sysraid.o
+SRCS = $(wildcard $K/*.S) $(wildcard $K/*.c)
+OBJS = $(patsubst $K/%.c,$B/$K/%.o,$(patsubst $K/%.S,$B/$K/%.o,$(SRCS)))
+
+target = $B/target
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
 # perhaps in /opt/riscv/bin
@@ -49,8 +28,6 @@ TOOLPREFIX := $(shell if riscv64-unknown-elf-objdump -i 2>&1 | grep 'elf64-big' 
 	echo "***" 1>&2; exit 1; fi)
 endif
 
-
-
 ifndef DISKS
 DISKS := 2 # How many RAID disks
 endif
@@ -59,9 +36,10 @@ ifndef DISK_SIZE
 DISK_SIZE := 128M
 endif
 
-RAID_DISKS = $(shell count=`expr $(DISKS) - 1`; for i in `seq 0 $$count`; do echo -n "disk_$$i.img "; done)
+RAID_DISKS = $(shell count=`expr $(DISKS)`; for i in `seq 1 $$count`; do echo -n "$D/disk_$$i.img "; done)
 
 $(RAID_DISKS):
+	mkdir -p $D
 	qemu-img create $@ $(DISK_SIZE)
 
 QEMU = qemu-system-riscv64
@@ -89,13 +67,24 @@ endif
 
 LDFLAGS = -z max-page-size=4096
 
-$K/kernel: $(OBJS) $K/kernel.ld $U/initcode
-	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS) 
-	$(OBJDUMP) -S $K/kernel > $K/kernel.asm
-	$(OBJDUMP) -t $K/kernel | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $K/kernel.sym
+$B:
+	mkdir -p $B
+	mkdir -p $B/$K
+	mkdir -p $B/$U
+
+$B/$K/%.o: $K/%.c | $B
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$B/$K/%.o: $K/%.S | $B
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(target): $(OBJS) $K/kernel.ld $U/initcode
+	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $(target) $(OBJS)
+	$(OBJDUMP) -S $(target) > $(target).asm
+	$(OBJDUMP) -t $(target) | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $(target).sym
 
 $U/initcode: $U/initcode.S
-	$(CC) $(CFLAGS) -march=rv64g -nostdinc -I. -Ikernel -c $U/initcode.S -o $U/initcode.o
+	$(CC) $(CFLAGS) -march=rv64g -nostdinc -c $U/initcode.S -o $U/initcode.o
 	$(LD) $(LDFLAGS) -N -e start -Ttext 0 -o $U/initcode.out $U/initcode.o
 	$(OBJCOPY) -S -O binary $U/initcode.out $U/initcode
 	$(OBJDUMP) -S $U/initcode.o > $U/initcode.asm
@@ -149,19 +138,18 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 	$U/_maxout_vm\
-	$U/_javni_test\
+	$U/_javni_test
 
-fs.img: mkfs/mkfs README $(UPROGS)
-	mkfs/mkfs fs.img README $(UPROGS)
-
--include kernel/*.d user/*.d
+$(fs): mkfs/mkfs README $(UPROGS)
+	mkfs/mkfs $(fs) README $(UPROGS)
 
 clean: 
+	rm -rf build
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*/*.o */*.d */*.asm */*.sym \
-	$U/initcode $U/initcode.out $K/kernel fs.img \
+	$U/initcode $U/initcode.out $(fs) \
 	mkfs/mkfs .gdbinit \
-        $U/usys.S \
+	$U/usys.S \
 	$(UPROGS) \
 	$(RAID_DISKS)
 
@@ -180,24 +168,33 @@ ifndef MEM
 MEM := 16M
 endif
 
-QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m $(MEM) -smp $(CPUS) -nographic
+QEMUOPTS = -machine virt -bios none -kernel $(target) -m $(MEM) -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
-QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
+QEMUOPTS += -drive file=$(fs),if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
-QEMUOPTS += $(shell count=`expr $(DISKS) - 1`; for i in `seq 0 $$count`;\
- 					do \
- 					did=`expr $$i + 1`; echo -n "-drive file=disk_$$i.img,if=none,format=raw,id=x$$did ";\
- 					echo -n "-device virtio-blk-device,drive=x$$did,bus=virtio-mmio-bus.$$did ";\
- 					done)
+QEMUOPTS += $(shell count=`expr $(DISKS)`; for i in `seq 1 $$count`;\
+	do \
+	did=`expr $$i`; echo -n "-drive file=$D/disk_$$i.img,if=none,format=raw,id=x$$did ";\
+	echo -n "-device virtio-blk-device,drive=x$$did,bus=virtio-mmio-bus.$$did ";\
+	done)
 
-qemu: $K/kernel fs.img $(RAID_DISKS)
+qemu: $(target) $(fs) $(RAID_DISKS)
 	$(QEMU) $(QEMUOPTS)
 
 .gdbinit: .gdbinit.tmpl-riscv
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@
 
-qemu-gdb: $K/kernel .gdbinit fs.img $(RAID_DISKS)
+qemu-gdb: $(target) .gdbinit $(fs) $(RAID_DISKS)
 	@echo "*** Now run 'gdb' in another window." 1>&2
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 
+-include $(OBJS:.o=.d)
+
+$B/$K/%.d: $K/%.c | $B
+	$(CC) -MM $(CFLAGS) $< -MF $@ -MT '$(patsubst %.d,%.o,$@)'
+
+$B/$K/%.d: $K/%.S | $B
+	$(CC) -MM $(CFLAGS) $< -MF $@ -MT '$(patsubst %.d,%.o,$@)'
+
+-include $B/*/*.d $U/*.d
