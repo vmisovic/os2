@@ -192,6 +192,16 @@ void            virtio_disk_intr(int id);
 void            write_block(int diskn, int blockno, uchar* data);
 void            read_block(int diskn, int blockno, uchar* data);
 
+// raid.c
+enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
+void            init_raid(enum RAID_TYPE raid);
+int             read_raid(int blkn, uint64 dst);
+int             write_raid(int blkn, uint64 src);
+int             disk_fail_raid(int diskn);
+int             disk_repaired_raid(int diskn);
+void            info_raid(uint *blkn, uint *blks, uint *diskn);
+void            destroy_raid();
+
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
 
