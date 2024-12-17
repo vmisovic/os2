@@ -30,7 +30,7 @@ kvmmake(void)
   // virtio mmio disk interface
   kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
 
-  for (int i = VIRTIO_RAID_DISK_START; i <= VIRTIO_RAID_DISK_END; i++) {
+  for (int i = RAID_DEV_START; i <= RAID_DEV_END; i++) {
     kvmmap(kpgtbl, VIRTIOX(i), VIRTIOX(i), PGSIZE, PTE_R | PTE_W);
   }
 

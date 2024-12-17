@@ -189,8 +189,8 @@ devintr()
     if(irq == UART0_IRQ){
       uartintr();
     } else if(irq == VIRTIO0_IRQ){
-      virtio_disk_intr(VIRTIO0_ID);
-    } else if (irq >= VIRTIOX_IRQ(VIRTIO_RAID_DISK_START) && irq <= VIRTIOX_IRQ(VIRTIO_RAID_DISK_END)) {
+      virtio_disk_intr(ROOTDEV);
+    } else if (irq >= VIRTIOX_IRQ(RAID_DEV_START) && irq <= VIRTIOX_IRQ(RAID_DEV_END)) {
       virtio_disk_intr(VIRTIOX_ID(irq));
     } else if(irq){
       printf("unexpected interrupt irq=%d\n", irq);

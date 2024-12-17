@@ -27,9 +27,9 @@ main()
     binit();         // buffer cache
     iinit();         // inode table
     fileinit();      // file table
-    virtio_disk_init(VIRTIO0_ID, "program_disk"); // emulated hard disk 0, with programs
+    virtio_disk_init(ROOTDEV, "program_disk"); // emulated hard disk 0, with programs
 
-    for (int i = VIRTIO_RAID_DISK_START; i <= VIRTIO_RAID_DISK_END; i++) {
+    for (int i = RAID_DEV_START; i <= RAID_DEV_END; i++) {
       char name[30] = {0};
       strcat(name, "disk_");
       itoa(i, 10, name);

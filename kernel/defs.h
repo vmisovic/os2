@@ -187,16 +187,14 @@ void            plic_complete(int);
 
 // virtio_disk.c
 void            virtio_disk_init(int id, char* name);
-void            virtio_disk_rw(int id, struct buf *, int);
+void            virtio_disk_rw(struct buf *b, int write);
 void            virtio_disk_intr(int id);
-void            write_block(int diskn, int blockno, uchar* data);
-void            read_block(int diskn, int blockno, uchar* data);
 
 // raid.c
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
 void            init_raid(enum RAID_TYPE raid);
-int             read_raid(int blkn, uint64 dst);
-int             write_raid(int blkn, uint64 src);
+int             read_raid(int blkn, uchar* buff);
+int             write_raid(int blkn, uchar* buff);
 int             disk_fail_raid(int diskn);
 int             disk_repaired_raid(int diskn);
 void            info_raid(uint *blkn, uint *blks, uint *diskn);
@@ -204,7 +202,3 @@ void            destroy_raid();
 
 // number of elements in fixed-size array
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
-
-#define VIRTIO0_ID 0
-#define VIRTIO_RAID_DISK_START (1)
-#define VIRTIO_RAID_DISK_END (DISKS)

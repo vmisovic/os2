@@ -6,6 +6,7 @@
 #include "proc.h"
 #include "syscall.h"
 #include "defs.h"
+#include "fs.h"
 
 uint64 sys_init_raid(void) {
 	int raid_type;
@@ -18,18 +19,28 @@ uint64 sys_init_raid(void) {
 
 uint64 sys_read_raid(void) {
 	int blkn;
-	uint64 pdata;
+	uint64 dstva;
 	argint(0, &blkn);
-	argaddr(1, &pdata);
-	return read_raid(blkn, pdata);
+	argaddr(1, &dstva);
+
+	uchar buff[BSIZE];
+	if (read_raid(blkn, buff) < 0)
+		return -1;
+	struct proc *p = myproc();
+	copyout(p->pagetable, dstva, (char*)buff, BSIZE);
+	return 0;
 }
 
 uint64 sys_write_raid(void) {
 	int blkn;
-	uint64 pdata;
+	uint64 srcva;
 	argint(0, &blkn);
-	argaddr(1, &pdata);
-	return write_raid(blkn, pdata);
+	argaddr(1, &srcva);
+
+	uchar buff[BSIZE];
+	struct proc *p = myproc();
+	copyin(p->pagetable, (char*)buff, srcva, BSIZE);
+	return write_raid(blkn, buff);
 }
 
 uint64 sys_disk_fail_raid(void) {

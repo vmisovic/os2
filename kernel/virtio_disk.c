@@ -59,9 +59,7 @@ static struct disk {
   
   struct spinlock vdisk_lock;
   
-} disk[VIRTIO_RAID_DISK_END + 1];
-
-static struct buf* transfer_buffer[VIRTIO_RAID_DISK_END + 1];
+} disk[RAID_DEV_END + 1];
 
 void
 virtio_disk_init(int id, char * name)
@@ -155,15 +153,6 @@ virtio_disk_init(int id, char * name)
   status |= VIRTIO_CONFIG_S_DRIVER_OK;
   *R(id, VIRTIO_MMIO_STATUS) = status;
 
-  if (id >= VIRTIO_RAID_DISK_START) {
-    transfer_buffer[id] = kalloc();
-    if (!transfer_buffer[id]) {
-      panic("virtio_disk_init: kalloc of transfer_buffer failed");
-    }
-    memset(transfer_buffer[id], 0, BSIZE);
-    initsleeplock(&transfer_buffer[id]->lock, "transfer_buffer");
-  }
-
   // plic.c and trap.c arrange for interrupts from VIRTIO0_IRQ and VIRTIO1_IRQ.
 }
 
@@ -229,8 +218,9 @@ alloc3_desc(int id, int *idx)
 }
 
 void
-virtio_disk_rw(int id, struct buf *b, int write)
+virtio_disk_rw(struct buf *b, int write)
 {
+  uint id = b->dev;
   uint64 sector = b->blockno * (BSIZE / 512);
 
   acquire(&disk[id].vdisk_lock);
@@ -304,22 +294,6 @@ virtio_disk_rw(int id, struct buf *b, int write)
   free_chain(id, idx[0]);
 
   release(&disk[id].vdisk_lock);
-}
-
-void write_block(int diskn, int blockno, uchar* data) {
-    struct buf *b = transfer_buffer[diskn];
-    b->blockno = blockno;
-    memmove(b->data, data, BSIZE);
-
-    virtio_disk_rw(diskn, b, 1);
-}
-
-void read_block(int diskn, int blockno, uchar* data) {
-    struct buf *b = transfer_buffer[diskn];
-    b->blockno = blockno;
-
-    virtio_disk_rw(diskn, b, 0);
-    memmove(data, b->data, BSIZE);
 }
 
 void

@@ -5,16 +5,21 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "sleeplock.h"
+#include "fs.h"
+#include "buf.h"
+#include "file.h"
+
+static enum RAID_TYPE type;
 
 void init_raid(enum RAID_TYPE raid) {
-	
+	type = raid;
 }
 
-int read_raid(int blkn, uint64 dst) {
+int read_raid(int blkn, uchar *buff) {
 	return 0;
 }
 
-int write_raid(int blkn, uint64 src) {
+int write_raid(int blkn, uchar *buff) {
 	return 0;
 }
 
