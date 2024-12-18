@@ -189,6 +189,8 @@ void            plic_complete(int);
 void            virtio_disk_init(int id, char* name);
 void            virtio_disk_rw(struct buf *b, int write);
 void            virtio_disk_intr(int id);
+void            virtio_disk_failed(int id);
+void            virtio_disk_repaired(int id);
 
 // raid.c
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};

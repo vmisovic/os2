@@ -22,6 +22,8 @@
 static struct disk {
   // Name of the disk to be used with panic and spinlock
   char *name;
+  // Disk state
+  int working;
 
   // a set (not a ring) of DMA descriptors, with which the
   // driver tells the device where to read and write individual
@@ -68,6 +70,7 @@ virtio_disk_init(int id, char * name)
 
   initlock(&disk[id].vdisk_lock, name);
   disk[id].name = name;
+  disk[id].working = 1;
 
   if(*R(id, VIRTIO_MMIO_MAGIC_VALUE) != 0x74726976 ||
      *R(id, VIRTIO_MMIO_VERSION) != 2 ||
@@ -224,6 +227,13 @@ virtio_disk_rw(struct buf *b, int write)
   uint64 sector = b->blockno * (BSIZE / 512);
 
   acquire(&disk[id].vdisk_lock);
+  if (disk[id].working == 0) {
+    if (write == 0) // read operation
+      memset(b->data, 0, BSIZE); // zeroed block
+    b->valid = 0; // b->data is not valid
+    release(&disk[id].vdisk_lock);
+    return;
+  }
 
   // the spec's Section 5.2 says that legacy block operations use
   // three descriptors: one for type/reserved/sector, one for the
@@ -289,6 +299,8 @@ virtio_disk_rw(struct buf *b, int write)
 
   // Wait for virtio_disk_intr() to say request has finished.
   sleep(b, &disk[id].vdisk_lock);
+  if (write == 0) // if read
+    b->valid = 1; // b->data is now valid
 
   disk[id].info[idx[0]].b = 0;
   free_chain(id, idx[0]);
@@ -329,5 +341,19 @@ virtio_disk_intr(int id)
     disk[id].used_idx += 1;
   }
 
+  release(&disk[id].vdisk_lock);
+}
+
+void
+virtio_disk_failed(int id) {
+  acquire(&disk[id].vdisk_lock);
+  disk[id].working = 0;
+  release(&disk[id].vdisk_lock);
+}
+
+void
+virtio_disk_repaired(int id) {
+  acquire(&disk[id].vdisk_lock);
+  disk[id].working = 1;
   release(&disk[id].vdisk_lock);
 }

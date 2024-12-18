@@ -97,7 +97,11 @@ bread(uint dev, uint blockno)
   b = bget(dev, blockno);
   if(!b->valid) {
     virtio_disk_rw(b, 0);
-    b->valid = 1;
+    // virtio_disk_rw sets valid bit
+    if(!b->valid) {
+      brelse(b);
+      return 0;
+    }
   }
   return b;
 }
