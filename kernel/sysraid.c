@@ -13,7 +13,7 @@ uint64 sys_init_raid(void) {
 	argint(0, &raid_type);
 	if (raid_type < RAID0 || raid_type > RAID5)
 		return -1;
-	init_raid((enum RAID_TYPE)raid_type);
+	raid_init((enum RAID_TYPE)raid_type);
 	return 0;
 }
 
@@ -24,7 +24,7 @@ uint64 sys_read_raid(void) {
 	argaddr(1, &dstva);
 
 	uchar buff[BSIZE];
-	if (read_raid(blkn, buff) < 0)
+	if (raid_read(blkn, buff) < 0)
 		return -1;
 	struct proc *p = myproc();
 	copyout(p->pagetable, dstva, (char*)buff, BSIZE);
@@ -40,24 +40,24 @@ uint64 sys_write_raid(void) {
 	uchar buff[BSIZE];
 	struct proc *p = myproc();
 	copyin(p->pagetable, (char*)buff, srcva, BSIZE);
-	return write_raid(blkn, buff);
+	return raid_write(blkn, buff);
 }
 
 uint64 sys_disk_fail_raid(void) {
 	int diskn;
 	argint(0, &diskn);
-	return disk_fail_raid(diskn);
+	return raid_disk_fail(diskn);
 }
 
 uint64 sys_disk_repaired_raid(void) {
 	int diskn;
 	argint(0, &diskn);
-	return disk_repaired_raid(diskn);
+	return raid_disk_repaired(diskn);
 }
 
 uint64 sys_info_raid(void) {
 	uint blkn, blks, diskn;
-	info_raid(&blkn, &blks, &diskn);
+	raid_info(&blkn, &blks, &diskn);
 
 	uint64 blknva;
 	uint64 blksva;
@@ -75,6 +75,6 @@ uint64 sys_info_raid(void) {
 }
 
 uint64 sys_destroy_raid(void) {
-	destroy_raid();
+	raid_destroy();
 	return 0;
 }

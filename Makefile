@@ -32,15 +32,16 @@ ifndef DISKS
 DISKS := 2 # How many RAID disks
 endif
 
-ifndef DISK_SIZE
-DISK_SIZE := 128M
+#size of block is 1K
+ifndef BLOCKS_PER_DISK
+BLOCKS_PER_DISK:= 128
 endif
 
 RAID_DISKS = $(shell count=`expr $(DISKS)`; for i in `seq 1 $$count`; do echo -n "$D/disk_$$i.img "; done)
 
 $(RAID_DISKS):
 	mkdir -p $D
-	qemu-img create $@ $(DISK_SIZE)
+	qemu-img create $@ $(BLOCKS_PER_DISK)K
 
 QEMU = qemu-system-riscv64
 
@@ -50,7 +51,8 @@ LD = $(TOOLPREFIX)ld
 OBJCOPY = $(TOOLPREFIX)objcopy
 OBJDUMP = $(TOOLPREFIX)objdump
 
-CFLAGS = -Wall -Werror -O0 -fno-omit-frame-pointer -ggdb -gdwarf-2 -DDISKS=$(DISKS) -DMEM=$(MEM)
+CFLAGS = -Wall -Werror -O0 -fno-omit-frame-pointer -ggdb -gdwarf-2
+CFLAGS += -DDISKS=$(DISKS) -DBLOCKS_PER_DISK=$(BLOCKS_PER_DISK) #-DMEM=$(MEM)
 CFLAGS += -MD
 CFLAGS += -mcmodel=medany
 CFLAGS += -ffreestanding -fno-common -nostdlib -mno-relax
