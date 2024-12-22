@@ -10,6 +10,7 @@ struct spinlock;
 struct sleeplock;
 struct stat;
 struct superblock;
+struct block_desc;
 
 // bio.c
 void            binit(void);
@@ -191,6 +192,7 @@ void            virtio_disk_rw(struct buf *b, int write);
 void            virtio_disk_intr(int id);
 void            virtio_disk_failed(int id);
 void            virtio_disk_repaired(int id);
+void            virtio_multi_disk_rw(struct block_desc *, uint, int write);
 
 // raid.c
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
