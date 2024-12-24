@@ -365,6 +365,9 @@ virtio_multi_disk_rw(struct block_desc *req, uint req_len, int write)
 {
   int nigger[req_len];
   for (int i = 0; i < req_len; i++) {
+    if (write == 0 && req[i].ignore_read == 1)
+      continue;
+
     uint id = req[i].dev;
     uint64 sector = req[i].blockno * (BSIZE / 512);
 
@@ -440,6 +443,9 @@ virtio_multi_disk_rw(struct block_desc *req, uint req_len, int write)
   }
 
   for (int i = 0; i < req_len; i++) {
+    if (write == 0 && req[i].ignore_read == 1)
+      continue;
+
     uint id = req[i].dev;
     acquire(&disk[id].vdisk_lock);
     uchar *status = &disk[id].status[nigger[i]];

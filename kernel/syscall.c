@@ -102,6 +102,7 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 // raid
+extern uint64 sys_init_raid(void);
 extern uint64 sys_read_raid(void);
 extern uint64 sys_read_raid(void);
 extern uint64 sys_write_raid(void);
@@ -135,7 +136,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_mkdir]  = sys_mkdir,
 [SYS_close]  = sys_close,
 // raid
-[SYS_init_raid]          = sys_read_raid,
+[SYS_init_raid]          = sys_init_raid,
 [SYS_read_raid]          = sys_read_raid,
 [SYS_write_raid]         = sys_write_raid,
 [SYS_disk_fail_raid]     = sys_disk_fail_raid,

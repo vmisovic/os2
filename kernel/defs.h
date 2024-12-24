@@ -196,6 +196,7 @@ void            virtio_multi_disk_rw(struct block_desc *, uint, int write);
 
 // raid.c
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
+void            raidinit();
 void            raid_init(enum RAID_TYPE raid);
 int             raid_read(uint blkn, uchar* buff);
 int             raid_write(uint blkn, uchar* buff);
