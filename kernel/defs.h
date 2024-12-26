@@ -194,6 +194,12 @@ void            virtio_disk_failed(int id);
 void            virtio_disk_repaired(int id);
 void            virtio_multi_disk_rw(struct block_desc *, uint, int write);
 
+// rcache.c
+void            rinit(void);
+void            rclear(void);
+int             rget(uint dev, uint blockno, uchar **pdata);
+void            rrelease(void);
+
 // raid.c
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
 void            raidinit();

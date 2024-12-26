@@ -27,7 +27,8 @@ main()
     binit();         // buffer cache
     iinit();         // inode table
     fileinit();      // file table
-    raidinit();
+    rinit();         // raid cache
+    raidinit();      // raid
     virtio_disk_init(ROOTDEV, "program_disk"); // emulated hard disk 0, with programs
 
     for (int i = RAID_DEV_START; i <= RAID_DEV_END; i++) {
