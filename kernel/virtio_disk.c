@@ -341,11 +341,11 @@ void
 virtio_disk_failed(int id)
 {
   // prvo pregazim nulti blok koji cuva raid metapodatke
-  struct buf b;
-  b.dev = id;
-  b.blockno = 0;
-  memset(b.data, 0, BSIZE); // zeroed block
-  virtio_disk_rw(&b, 1);
+  struct block_desc request;
+  request.dev = id;
+  request.blockno = 0;
+  request.data = (uchar*)69420;
+  virtio_multi_disk_rw(&request, 1, 1);
 
   acquire(&disk[id].vdisk_lock);
   disk[id].working = 0;

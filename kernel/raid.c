@@ -12,17 +12,22 @@
 #define RETURN(r) do { ret = (r); goto defer; } while (0)
 
 typedef struct block_desc block_desc;
-#define BLOCK_DESC(disk, disk_blockno, disk_data, ir) \
+#define BLOCK_DESC(disk, disk_blockno, data_ptr, ir) \
 	(block_desc){ \
 		.dev = raid.map[(disk)], \
 		.blockno = 1 + (disk_blockno), \
-		.data = (disk_data), \
+		.data = (data_ptr), \
 		.ignore_read = (ir) \
 	}
 
 enum RAID_STATE { NONE, HEALTY, RECOVERABLE, FAILED };
 #define MAX_RAID_DISKS (RAID_DEV_END + 1 - RAID_DEV_START)
 
+// virtio_multi_disk_rw int write arg
+#define RD 0
+#define WR 1
+
+// data and parity dev used in raid cache
 #define DATA_DEV   8
 #define PARITY_DEV 9
 
@@ -38,12 +43,13 @@ static struct {
 	block_desc (*parity_desc)(uint);
 } raid;
 
+static uchar temp[BSIZE];
 static uchar recovery_buff[MAX_RAID_DISKS][BSIZE];
 
 // called from kernel main()
 void raidinit() {
-	raid.state = NONE;
 	initsleeplock(&raid.lock, "raid");
+	raid.state = NONE;
 	// all disks on startup are HEALTY
 	raid.disk_num = MAX_RAID_DISKS;
 	raid.block_num = MAX_RAID_DISKS * (BLOCKS_PER_DISK - 1);
@@ -61,6 +67,7 @@ block_desc raid5_data_desc(uint blockno);
 block_desc raid4_parity_desc(uint blockno);
 block_desc raid5_parity_desc(uint blockno);
 
+uint raid1_disk_selector();
 block_desc raid01_mirror_desc(uint blockno, uchar *data);
 
 void recalculate_parity(uchar *parity, uchar *old_data, uchar *new_data);
@@ -72,26 +79,26 @@ void raid_init(enum RAID_TYPE type) {
 	raid.type = type;
 	raid.state = HEALTY;
 	switch (raid.type) {
-		case RAID0:
-			raid.data_desc = raid0_data_desc;
-			raid.parity_desc = 0;
-			break;
-		case RAID1:
-			raid.data_desc = raid1_data_desc;
-			raid.parity_desc = 0;
-			break;
-		case RAID0_1:
-			raid.data_desc = raid01_data_desc;
-			raid.parity_desc = 0;
-			break;
-		case RAID4:
-			raid.data_desc = raid4_data_desc;
-			raid.parity_desc = raid4_parity_desc;
-			break;
-		case RAID5:
-			raid.data_desc = raid5_data_desc;
-			raid.parity_desc = raid5_parity_desc;
-			break;
+	case RAID0:
+		raid.data_desc = raid0_data_desc;
+		raid.parity_desc = 0;
+		break;
+	case RAID1:
+		raid.data_desc = raid1_data_desc;
+		raid.parity_desc = 0;
+		break;
+	case RAID0_1:
+		raid.data_desc = raid01_data_desc;
+		raid.parity_desc = 0;
+		break;
+	case RAID4:
+		raid.data_desc = raid4_data_desc;
+		raid.parity_desc = raid4_parity_desc;
+		break;
+	case RAID5:
+		raid.data_desc = raid5_data_desc;
+		raid.parity_desc = raid5_parity_desc;
+		break;
 	}
 	for (uint i = 0; i < raid.disk_num; i++) {
 		raid.map[i] = RAID_DEV_START + i;
@@ -127,7 +134,7 @@ int raid_read(uint blockno, uchar *buff) {
 		request_len = 2;
 	}
 
-	virtio_multi_disk_rw(request, request_len, 0);
+	virtio_multi_disk_rw(request, request_len, RD);
 	uchar *data = request[0].data;
 	memmove(buff, data, BSIZE);
 	rrelease();
@@ -167,19 +174,24 @@ int raid_write(uint blockno, uchar *buff) {
 	case RAID5:
 		request[1] = raid.parity_desc(blockno);
 		request_len = 2;
-		virtio_multi_disk_rw(request, request_len, 0);
+		virtio_multi_disk_rw(request, request_len, RD);
 
 		recalculate_parity(request[1].data, request[0].data, buff);
 		break;
 	}
 	memmove(request[0].data, buff, BSIZE);
-	virtio_multi_disk_rw(request, request_len, 1);
+	virtio_multi_disk_rw(request, request_len, WR);
 	rrelease();
 defer:
 	releasesleep(&raid.lock);
 	return ret;
 }
 
+// return values:
+// -1 disk not part of raid
+// -2 disk already faulty
+//  0 raid recoverable
+//  1 raid failed or none
 int raid_disk_fail(uint dev) {
 	int ret = 0;
 	acquiresleep(&raid.lock);
@@ -189,8 +201,45 @@ int raid_disk_fail(uint dev) {
 		RETURN(-1);
 	if (raid.disk_healty[diskn] == 0)
 		RETURN(-2);
+
+	// label disk as not healty
 	raid.disk_healty[diskn] = 0;
-	// purge cache?
+
+	if (raid.state == NONE || raid.state == FAILED)
+		RETURN(1);
+
+	switch (raid.type) {
+	case RAID0:
+		goto failed;
+	case RAID1:
+		for (uint i = 0; i < raid.disk_num; i++)
+			if (raid.disk_healty[i] == 1)
+				goto recoverable;
+		goto failed;
+	case RAID0_1: {
+		uint strife = raid.disk_num / 2;
+		uint mirror = (diskn < strife)? diskn + strife: diskn - strife;
+		if (raid.disk_healty[mirror] == 0)
+			goto failed;
+		goto recoverable;
+		}
+	case RAID4:
+	case RAID5:
+		for (uint i = 0; i < raid.disk_num; i++)
+			if (i != diskn && raid.disk_healty[i] == 0)
+				goto failed;
+		goto recoverable;
+	}
+	panic("raid_disk_fail unreachable");
+
+failed:
+	raid.state = FAILED;
+	rclear(); // clear raid cache
+	RETURN(1);
+recoverable:
+	raid.state = RECOVERABLE;
+	RETURN(0);
+
 defer:
 	releasesleep(&raid.lock);
 	return ret;
@@ -205,7 +254,59 @@ int raid_disk_repaired(uint dev) {
 		RETURN(-1);
 	if (raid.disk_healty[diskn] == 1)
 		RETURN(-2);
-	// recover data
+
+	if (raid.state == RECOVERABLE) {
+		switch (raid.type) {
+		case RAID0:
+			panic("RAID0 cant be RECOVERABLE if any failed");
+			break;
+		case RAID1:
+			// recover disk
+			for (uint blk = 0; blk < BLOCKS_PER_DISK - 1; blk++) {
+				uint d = raid1_disk_selector();
+				block_desc request = BLOCK_DESC(d, blk, temp, 0);
+				virtio_multi_disk_rw(&request, 1, RD);
+
+				request = BLOCK_DESC(diskn, blk, temp, 0);
+				virtio_multi_disk_rw(&request, 1, WR);
+				rrelease();
+			}
+			// check if state changes to HEALTY or stays RECOVERABLE
+			for (uint i = 0; i < raid.disk_num; i++)
+				if (i != diskn && raid.disk_healty[i] == 0)
+					break;
+			raid.state = HEALTY;
+			break;
+		case RAID0_1: {
+			// find mirror disk
+			uint strife = raid.disk_num / 2;
+			uint d = (diskn < strife)? diskn + strife: diskn - strife;
+			block_desc request;
+			// copy from mirror
+			for (uint blk = 0; blk < BLOCKS_PER_DISK - 1; blk++) {
+				request = BLOCK_DESC(d, blk, temp, 0);
+				virtio_multi_disk_rw(&request, 1, RD);
+
+				request = BLOCK_DESC(diskn, blk, temp, 0);
+				virtio_multi_disk_rw(&request, 1, WR);
+				rrelease();
+			}
+			// check if state changes to HEALTY or stays RECOVERABLE
+			for (uint i = 0; i < raid.disk_num; i++)
+				if (i != diskn && raid.disk_healty[i] == 0)
+					break;
+			raid.state = HEALTY;
+			break; }
+		case RAID4:
+		case RAID5:
+			for (uint blk = 0; blk < BLOCKS_PER_DISK - 1; blk++)
+				recover_block(diskn, blk, temp);
+			raid.state = HEALTY;
+			break;
+		}
+		// write metadata
+	}
+	// mora na kraju zbog raid1_disk_selector-a
 	raid.disk_healty[diskn] = 1;
 defer:
 	releasesleep(&raid.lock);
@@ -222,7 +323,8 @@ void raid_info(uint *blkn, uint *blks, uint *diskn) {
 
 void raid_destroy() {
 	acquiresleep(&raid.lock);
-
+	raid.state = NONE;
+	rclear(); // clear raid cache
 	releasesleep(&raid.lock);
 }
 
@@ -235,14 +337,19 @@ block_desc raid0_data_desc(uint blockno) {
 	return BLOCK_DESC(disk, disk_blockno, data, found);
 }
 
-block_desc raid1_data_desc(uint blockno) {
-	uint disk = 0;
-	while (raid.disk_healty[disk] == 0) disk++;
-	uint disk_blockno = blockno;
+uint raid1_disk_selector() {
+	static uint disk = 0;
+	do {
+		disk = (disk + 1) % raid.disk_num;
+	} while (raid.disk_healty[disk] == 0);
+	return disk;
+}
 
+block_desc raid1_data_desc(uint blockno) {
+	uint disk = raid1_disk_selector();
 	uchar *data;
 	uint found = rget(DATA_DEV, blockno, &data);
-	return BLOCK_DESC(disk, disk_blockno, data, found);
+	return BLOCK_DESC(disk, blockno, data, found);
 }
 
 block_desc raid01_data_desc(uint blockno) {
@@ -339,7 +446,7 @@ void recover_block(uint failed_disk, uint blockno, uchar *buff) {
 			continue;
 		request[request_len++] = BLOCK_DESC(i, blockno, recovery_buff[i], 0);
 	}
-	virtio_multi_disk_rw(request, request_len, 0);
+	virtio_multi_disk_rw(request, request_len, RD);
 	for (uint j = 0; j < BSIZE; j++) {
 		buff[j] = 0;
 		for (uint i = 0; i < raid.disk_num; i++) {
