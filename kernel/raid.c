@@ -50,13 +50,14 @@ static uchar recovery_buff[MAX_RAID_DISKS][BSIZE];
 void raidinit() {
 	initsleeplock(&raid.lock, "raid");
 	raid.state = NONE;
+	raid.disk_num = 0;
+	raid.block_num = 0;
 	// all disks on startup are HEALTY
-	raid.disk_num = MAX_RAID_DISKS;
-	raid.block_num = MAX_RAID_DISKS * (BLOCKS_PER_DISK - 1);
 	for (uint i = 0; i < MAX_RAID_DISKS; i++) {
 		raid.disk_healty[i] = 1;
 		raid.map[i] = RAID_DEV_START + i;
 	}
+	// find if raid already exists
 }
 
 block_desc raid0_data_desc(uint blockno);
@@ -73,39 +74,95 @@ block_desc raid01_mirror_desc(uint blockno, uchar *data);
 void recalculate_parity(uchar *parity, uchar *old_data, uchar *new_data);
 void recover_block(uint failed_disk, uint blockno, uchar *buff);
 
-void raid_init(enum RAID_TYPE type) {
+int raid_init(enum RAID_TYPE type) {
+	int ret = 0;
 	acquiresleep(&raid.lock);
+	if (raid.state == HEALTY || raid.state == RECOVERABLE)
+		RETURN(-1);
 
-	raid.type = type;
-	raid.state = HEALTY;
-	switch (raid.type) {
+	// example:
+	// disk healty: 1 0 1 1 0 0 1
+	// disk map: 	1 2 3 4 5 6 7
+	// result:
+	// disk healty: 1 1 1 1 0 0 0
+	// disk map: 	1 3 4 7 2 5 6
+	// disk_num:	4
+	// UNTESTED UNTESTED UNTESTED UNTESTED
+	raid.disk_num = 0;
+	for (uint i = 0; i < MAX_RAID_DISKS - 1; i++) {
+		// if healty increment and continue
+		if (raid.disk_healty[i] == 1) {
+			raid.disk_num++;
+			continue;
+		}
+		// find next healty disk
+		for (uint j = i + 1; j < MAX_RAID_DISKS; j++) {
+			if (raid.disk_healty[j] == 1) {
+				raid.disk_healty[i] = 1;
+				raid.disk_healty[j] = 0;
+				uint temp = raid.map[i];
+				raid.map[i] = raid.map[j];
+				raid.map[j] = temp;
+				// next found and swaped
+				// increment
+				raid.disk_num++;
+				break;
+			}
+		}
+		// no more healty disks - break
+		if (raid.disk_healty[i] == 0)
+			break;
+	}
+	// TODO testing
+
+	raid.block_num = (BLOCKS_PER_DISK - 1);
+	switch (type) {
 	case RAID0:
+		if (raid.disk_num < 1) goto not_enough;
 		raid.data_desc = raid0_data_desc;
 		raid.parity_desc = 0;
+		raid.block_num *= raid.disk_num;
 		break;
 	case RAID1:
+		if (raid.disk_num < 2) goto not_enough;
 		raid.data_desc = raid1_data_desc;
 		raid.parity_desc = 0;
+		raid.block_num *= 1;
 		break;
 	case RAID0_1:
+		if (raid.disk_num < 4) goto not_enough;
 		raid.data_desc = raid01_data_desc;
 		raid.parity_desc = 0;
+		raid.block_num *= raid.disk_num / 2;
 		break;
 	case RAID4:
+		if (raid.disk_num < 3) goto not_enough;
 		raid.data_desc = raid4_data_desc;
 		raid.parity_desc = raid4_parity_desc;
+		raid.block_num *= (raid.disk_num - 1);
 		break;
 	case RAID5:
+		if (raid.disk_num < 3) goto not_enough;
 		raid.data_desc = raid5_data_desc;
 		raid.parity_desc = raid5_parity_desc;
+		raid.block_num *= (raid.disk_num - 1);
 		break;
 	}
+	raid.state = HEALTY;
+	raid.type = type;
 	for (uint i = 0; i < raid.disk_num; i++) {
-		raid.map[i] = RAID_DEV_START + i;
 		// write metadata
 	}
+	RETURN(0);
 
+not_enough:
+	raid.state = NONE;
+	raid.block_num = 0;
+	RETURN(-2);
+
+defer:
 	releasesleep(&raid.lock);
+	return ret;
 }
 
 uint dev_to_disk(uint dev) {
