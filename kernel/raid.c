@@ -44,7 +44,7 @@ static struct {
 } raid;
 
 static uchar temp[BSIZE];
-static uchar recovery_buff[MAX_RAID_DISKS][BSIZE];
+static uchar transfer_buff[MAX_RAID_DISKS][BSIZE];
 
 // called from kernel main()
 void raidinit() {
@@ -85,9 +85,8 @@ int raid_init(enum RAID_TYPE type) {
 	// disk map: 	1 2 3 4 5 6 7
 	// result:
 	// disk healty: 1 1 1 1 0 0 0
-	// disk map: 	1 3 4 7 2 5 6
+	// disk map: 	1 3 4 7 ? ? ?
 	// disk_num:	4
-	// UNTESTED UNTESTED UNTESTED UNTESTED
 	raid.disk_num = 0;
 	for (uint i = 0; i < MAX_RAID_DISKS - 1; i++) {
 		// if healty increment and continue
@@ -113,7 +112,19 @@ int raid_init(enum RAID_TYPE type) {
 		if (raid.disk_healty[i] == 0)
 			break;
 	}
-	// TODO testing
+	// if there are more than 2 healty disks sort them
+	// only for easier checking if all raids work / debugging
+	if (raid.disk_num > 2) {
+		for (uint i = 0; i < raid.disk_num - 1; i++) {
+			for (uint j = i + 1; j < raid.disk_num; j++) {
+				if (raid.map[i] > raid.map[j]) {
+					int temp = raid.map[i];
+					raid.map[i] = raid.map[j];
+					raid.map[j] = temp;
+				}
+			}
+		}
+	}
 
 	raid.block_num = (BLOCKS_PER_DISK - 1);
 	switch (type) {
@@ -148,6 +159,20 @@ int raid_init(enum RAID_TYPE type) {
 		raid.block_num *= (raid.disk_num - 1);
 		break;
 	}
+
+	// clear disks (only not necessary for RAID0)
+	memset(temp, 0, BSIZE);
+	block_desc request[MAX_RAID_DISKS];
+	uint request_len = raid.disk_num;
+	for (uint i = 0; i < raid.disk_num; i++)
+		request[i] = BLOCK_DESC(i, 0, temp, 1);
+	// including metadata blocks
+	for (uint blockno = 0; blockno < BLOCKS_PER_DISK; blockno++) {
+		for (uint i = 0; i < raid.disk_num; i++)
+			request[i].blockno = blockno;
+		virtio_multi_disk_rw(request, request_len, WR);
+	}
+
 	raid.state = HEALTY;
 	raid.type = type;
 	for (uint i = 0; i < raid.disk_num; i++) {
@@ -311,6 +336,9 @@ int raid_disk_repaired(uint dev) {
 		RETURN(-1);
 	if (raid.disk_healty[diskn] == 1)
 		RETURN(-2);
+	if (raid.disk_num >= diskn)
+		// if disk is not part of raid it is healed
+		goto healed;
 
 	if (raid.state == RECOVERABLE) {
 		switch (raid.type) {
@@ -363,6 +391,7 @@ int raid_disk_repaired(uint dev) {
 		}
 		// write metadata
 	}
+healed:
 	// mora na kraju zbog raid1_disk_selector-a
 	raid.disk_healty[diskn] = 1;
 defer:
@@ -501,7 +530,7 @@ void recover_block(uint failed_disk, uint blockno, uchar *buff) {
 	for (uint i = 0; i < raid.disk_num; i++) {
 		if (i == failed_disk)
 			continue;
-		request[request_len++] = BLOCK_DESC(i, blockno, recovery_buff[i], 0);
+		request[request_len++] = BLOCK_DESC(i, blockno, transfer_buff[i], 0);
 	}
 	virtio_multi_disk_rw(request, request_len, RD);
 	for (uint j = 0; j < BSIZE; j++) {
@@ -509,7 +538,7 @@ void recover_block(uint failed_disk, uint blockno, uchar *buff) {
 		for (uint i = 0; i < raid.disk_num; i++) {
 			if (i == failed_disk)
 				continue;
-			buff[j] ^= recovery_buff[i][j];
+			buff[j] ^= transfer_buff[i][j];
 		}
 	}
 }
