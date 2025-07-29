@@ -158,6 +158,8 @@ int raid_init(enum RAID_TYPE type) {
 		raid.parity_desc = raid5_parity_desc;
 		raid.block_num *= (raid.disk_num - 1);
 		break;
+	default:
+		panic("raid_init switch(raid.type)");
 	}
 
 	// clear disks (only not necessary for RAID0)
@@ -260,6 +262,8 @@ int raid_write(uint blockno, uchar *buff) {
 
 		recalculate_parity(request[1].data, request[0].data, buff);
 		break;
+	default:
+		panic("raid_write switch(raid.type)");
 	}
 	memmove(request[0].data, buff, BSIZE);
 	virtio_multi_disk_rw(request, request_len, WR);
@@ -311,6 +315,8 @@ int raid_disk_fail(uint dev) {
 			if (i != diskn && raid.disk_healty[i] == 0)
 				goto failed;
 		goto recoverable;
+	default:
+		panic("raid_disk_fail switch(raid.type)");
 	}
 	panic("raid_disk_fail unreachable");
 
@@ -388,6 +394,8 @@ int raid_disk_repaired(uint dev) {
 				recover_block(diskn, blk, temp);
 			raid.state = HEALTY;
 			break;
+		default:
+			panic("raid_disk_repaired switch(raid.type)");
 		}
 		// write metadata
 	}

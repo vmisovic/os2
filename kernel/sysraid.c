@@ -13,7 +13,7 @@
 uint64 sys_init_raid(void) {
 	int raid_type;
 	argint(0, &raid_type);
-	if (raid_type < RAID0 || raid_type > RAID5)
+	if (raid_type < 0 || raid_type >= RAID_COUNT)
 		return -1;
 	return raid_init((enum RAID_TYPE)raid_type);
 }
